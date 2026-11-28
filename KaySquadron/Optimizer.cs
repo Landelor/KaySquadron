@@ -64,6 +64,7 @@ namespace KaySquadron
 
                 OptimizationResult? bestForThisTeam = null;
                 int bestSessions = int.MaxValue;
+                int bestDeficit = int.MaxValue;
 
                 foreach (var pair in reachable)
                 {
@@ -71,10 +72,23 @@ namespace KaySquadron
                     var info = pair.Value;
                     var finalStats = baseStats + state;
                     int met = finalStats.RequirementsMetCount(mission.RequiredAttributes);
+                    int deficit = Deficit(finalStats, mission.RequiredAttributes);
 
+                    // Tie-break on RequirementsMet by closeness to the mission (lowest total
+                    // shortfall on the stat(s) still unmet), NOT by fewest sessions from the
+                    // live currentTraining. Session-count is a function of wherever the
+                    // squadron's real banked total happens to sit right now, which drifts as
+                    // training actually happens; picking the "cheapest from here" target made
+                    // the recommendation chase whichever extreme (all-Mental vs all-Tactical)
+                    // was momentarily closer, flip-flopping between two mutually-exclusive
+                    // 2-of-3 solutions every time the live state crossed the midpoint between
+                    // them (confirmed: see the training-loop bug report). Deficit is a pure
+                    // function of the candidate state and the mission, so the chosen target
+                    // stays the same regardless of where currentTraining currently sits.
                     if (bestForThisTeam == null
                         || met > bestForThisTeam.RequirementsMet
-                        || (met == bestForThisTeam.RequirementsMet && info.Sessions < bestSessions))
+                        || (met == bestForThisTeam.RequirementsMet && deficit < bestDeficit)
+                        || (met == bestForThisTeam.RequirementsMet && deficit == bestDeficit && info.Sessions < bestSessions))
                     {
                         bestForThisTeam = new OptimizationResult
                         {
@@ -84,6 +98,7 @@ namespace KaySquadron
                             FinalStats = finalStats
                         };
                         bestSessions = info.Sessions;
+                        bestDeficit = deficit;
                     }
                 }
 
@@ -101,6 +116,17 @@ namespace KaySquadron
                 .Take(10)
                 .ToList();
         }
+
+        /// <summary>Sum of the shortfall below requirement on each axis that still falls short
+        /// (0 for axes already met). Used as a stable secondary ranking key when several
+        /// reachable states tie on RequirementsMet: it's a pure function of the candidate's
+        /// final stats and the mission, so - unlike ranking ties by session-count from the live
+        /// currentTraining - it doesn't flip depending on exactly where the squadron's real
+        /// banked training happens to sit when you hit Optimize.</summary>
+        private static int Deficit(Attributes finalStats, Attributes required)
+            => Math.Max(0, required.Physical - finalStats.Physical)
+             + Math.Max(0, required.Mental - finalStats.Mental)
+             + Math.Max(0, required.Tactical - finalStats.Tactical);
 
         private static int AxisCount(Attributes bonus)
             => (bonus.Physical > 0 ? 1 : 0) + (bonus.Mental > 0 ? 1 : 0) + (bonus.Tactical > 0 ? 1 : 0);
