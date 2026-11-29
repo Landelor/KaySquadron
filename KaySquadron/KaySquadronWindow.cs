@@ -26,6 +26,19 @@ namespace KaySquadron
         private readonly Configuration _configuration;
         private int _lastSyncedMissionRow = -1;
 
+        /// <summary>The training-bonus allocation Optimize() last recommended aiming for, kept
+        /// so repeated Optimize calls stay pointed at the SAME endpoint as currentTraining drifts
+        /// from actually training, instead of re-deriving (and potentially flip-flopping between)
+        /// which target is "best" from scratch every time (see the training-loop bug report).
+        /// Cleared whenever the mission/roster context changes so a stale target never carries
+        /// over to a different goal.</summary>
+        private Attributes? _lockedTarget;
+
+        /// <summary>The mission + required-attributes the lock above was computed for. If either
+        /// differs on a later Optimize click (e.g. the live requirement read settles on a
+        /// different value), the lock is discarded rather than pinned to a now-irrelevant goal.</summary>
+        private (uint MissionId, Attributes Required)? _lockedTargetContext;
+
         private void AddDebug(string msg)
         {
             Plugin.Log.Info(msg);
@@ -125,6 +138,7 @@ namespace KaySquadron
             if (_selectedMission?.Id == mission?.Id) return;
             _selectedMission = mission;
             _results.Clear();
+            _lockedTarget = null;
         }
 
         /// <summary>
@@ -145,6 +159,7 @@ namespace KaySquadron
         public override void OnOpen()
         {
             _results.Clear();
+            _lockedTarget = null;
         }
 
         public override void Draw()
@@ -421,23 +436,39 @@ namespace KaySquadron
 
             if (ImGui.Button(Loc.T("OptimizeBtn"), new Vector2(ImGui.GetContentRegionAvail().X / 2 - 4, 40)) && _selectedMission != null)
             {
+                var requiredAttributes = EffectiveRequiredAttributes ?? _selectedMission.RequiredAttributes;
                 var effectiveMission = new SquadronMission
                 {
                     Id = _selectedMission.Id,
                     Name = _selectedMission.Name,
                     RawName = _selectedMission.RawName,
                     LevelRequirement = _selectedMission.LevelRequirement,
-                    RequiredAttributes = EffectiveRequiredAttributes ?? _selectedMission.RequiredAttributes,
+                    RequiredAttributes = requiredAttributes,
                     IsFlagged = _selectedMission.IsFlagged,
                     IsPriority = _selectedMission.IsPriority
                 };
-                _results = _optimizer.Optimize(_members, effectiveMission, maxTrainingPoints, _currentTraining, _trainingCourses);
+
+                // Discard a lock computed for a different mission/requirement context (e.g. the
+                // live requirement read settling on a different value), rather than pinning the
+                // recommendation to a now-irrelevant goal.
+                var context = (_selectedMission.Id, requiredAttributes);
+                var effectiveLock = _lockedTargetContext.HasValue && _lockedTargetContext.Value.Equals(context) ? _lockedTarget : null;
+
+                _results = _optimizer.Optimize(_members, effectiveMission, maxTrainingPoints, _currentTraining, _trainingCourses, effectiveLock);
+
+                // Lock onto whatever the top recommendation is now, so the NEXT Optimize click
+                // keeps aiming at this same endpoint instead of re-deriving (and potentially
+                // flip-flopping between) which target is "best" from a drifted currentTraining.
+                _lockedTarget = _results.Count > 0 ? _results[0].BestTraining : null;
+                _lockedTargetContext = _lockedTarget.HasValue ? context : null;
             }
             ImGui.SameLine();
             if (ImGui.Button(Loc.T("ResetBtn"), new Vector2(ImGui.GetContentRegionAvail().X, 40)))
             {
                 _results.Clear();
                 _selectedMission = null;
+                _lockedTarget = null;
+                _lockedTargetContext = null;
             }
 
             if (_results.Any() && _selectedMission != null)
@@ -473,6 +504,10 @@ namespace KaySquadron
                             if (res.TrainingPlan.Count > 1)
                             {
                                 ImGui.TextColored(new Vector4(1f, 0.85f, 0.2f, 1f), Loc.T("TrainingPlanOrderWarning"));
+                            }
+                            if (res.RequirementsMet < 3)
+                            {
+                                ImGui.TextColored(new Vector4(1f, 0.6f, 0.1f, 1f), Loc.T("PartialMetMidPlanWarning", res.RequirementsMet));
                             }
                             int step = 1;
                             foreach (var rec in res.TrainingPlan)

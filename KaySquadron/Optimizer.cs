@@ -34,7 +34,18 @@ namespace KaySquadron
         /// not yet imported).
         /// </param>
         /// <param name="courses">The Regimen Board's training courses (SquadronData.GetTrainingCourses()).</param>
-        public List<OptimizationResult> Optimize(List<SquadronMember> allMembers, SquadronMission mission, int maxTrainingPoints, Attributes currentTraining, List<TrainingCourse> courses)
+        /// <param name="lockedTarget">
+        /// A previously-chosen training-bonus allocation to keep aiming for, if still reachable
+        /// and still at least as good. Without this, re-running Optimize from a live
+        /// currentTraining that has drifted (even slightly, e.g. from the capped-reallocation
+        /// mechanic cannibalizing one stat to fund another) can tip a near-tied choice between
+        /// two mutually-exclusive targets (e.g. max-Mental-drop-Tactical vs max-Tactical-drop-
+        /// Mental), producing an endless back-and-forth recommendation. Passing back the target
+        /// from the previous call keeps the recommendation pointed at the SAME endpoint across
+        /// calls - only the remaining path changes - until it's achieved, becomes unreachable, or
+        /// a genuinely better (higher RequirementsMet) target appears.
+        /// </param>
+        public List<OptimizationResult> Optimize(List<SquadronMember> allMembers, SquadronMission mission, int maxTrainingPoints, Attributes currentTraining, List<TrainingCourse> courses, Attributes? lockedTarget = null)
         {
             var results = new List<OptimizationResult>();
             var statCourses = courses
@@ -51,6 +62,10 @@ namespace KaySquadron
             // once and reused, rather than per team.
             var reachable = ExploreReachableStates(currentTraining, statCourses, cap);
 
+            // If the locked target is still reachable from here, each team prefers it over any
+            // alternative that doesn't strictly beat it - see the <param name="lockedTarget"> note.
+            bool lockReachable = lockedTarget.HasValue && reachable.ContainsKey(lockedTarget.Value);
+
             // Combinations of 4 members from 8
             var combinations = GetCombinations(allMembers, 4);
 
@@ -62,7 +77,10 @@ namespace KaySquadron
                     baseStats += member.BaseAttributes;
                 }
 
-                OptimizationResult? bestForThisTeam = null;
+                // Compute the best "fresh" candidate for this team, exactly as before, using
+                // Deficit (a pure function of the candidate state and the mission) to break ties
+                // instead of session-count from the live currentTraining.
+                OptimizationResult? freshBest = null;
                 int bestSessions = int.MaxValue;
                 int bestDeficit = int.MaxValue;
 
@@ -85,12 +103,12 @@ namespace KaySquadron
                     // them (confirmed: see the training-loop bug report). Deficit is a pure
                     // function of the candidate state and the mission, so the chosen target
                     // stays the same regardless of where currentTraining currently sits.
-                    if (bestForThisTeam == null
-                        || met > bestForThisTeam.RequirementsMet
-                        || (met == bestForThisTeam.RequirementsMet && deficit < bestDeficit)
-                        || (met == bestForThisTeam.RequirementsMet && deficit == bestDeficit && info.Sessions < bestSessions))
+                    if (freshBest == null
+                        || met > freshBest.RequirementsMet
+                        || (met == freshBest.RequirementsMet && deficit < bestDeficit)
+                        || (met == freshBest.RequirementsMet && deficit == bestDeficit && info.Sessions < bestSessions))
                     {
-                        bestForThisTeam = new OptimizationResult
+                        freshBest = new OptimizationResult
                         {
                             Team = team.ToList(),
                             BestTraining = state,
@@ -102,6 +120,29 @@ namespace KaySquadron
                     }
                 }
 
+                // Prefer the lock over the fresh pick unless the fresh pick is a STRICT
+                // RequirementsMet improvement for THIS team. A merely-lower deficit is not
+                // enough to displace it - that's exactly the live-state-driven drift that caused
+                // the original flip-flopping bug. "Better" is evaluated per-team (not globally)
+                // since RequirementsMet for a given state depends on that team's own base stats.
+                OptimizationResult? bestForThisTeam = freshBest;
+                if (lockReachable)
+                {
+                    var lockedState = lockedTarget!.Value;
+                    var lockedFinal = baseStats + lockedState;
+                    int lockedMet = lockedFinal.RequirementsMetCount(mission.RequiredAttributes);
+                    if (freshBest == null || freshBest.RequirementsMet <= lockedMet)
+                    {
+                        bestForThisTeam = new OptimizationResult
+                        {
+                            Team = team.ToList(),
+                            BestTraining = lockedState,
+                            RequirementsMet = lockedMet,
+                            FinalStats = lockedFinal
+                        };
+                    }
+                }
+
                 if (bestForThisTeam != null)
                 {
                     bestForThisTeam.TrainingPlan = ReconstructPlan(bestForThisTeam.BestTraining, reachable);
@@ -109,9 +150,15 @@ namespace KaySquadron
                 }
             }
 
-            // Return top results ordered by requirements met, then fewest training sessions needed
+            // Return top results ordered by requirements met, then closeness to the mission
+            // (Deficit - stable regardless of live currentTraining), then fewest sessions as a
+            // final human-readable tiebreak. Sorting by SessionsNeeded any earlier than this
+            // would let the top-ranked TEAM itself swap between calls as currentTraining drifts,
+            // which looks identical in the UI to the recommendation flip-flopping even once each
+            // individual team's own target is stable (see the training-loop bug report).
             return results
                 .OrderByDescending(r => r.RequirementsMet)
+                .ThenBy(r => Deficit(r.FinalStats, mission.RequiredAttributes))
                 .ThenBy(r => r.SessionsNeeded)
                 .Take(10)
                 .ToList();
