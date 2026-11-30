@@ -41,6 +41,39 @@ namespace KaySquadron
         public override bool Equals(object? obj) => obj is Attributes other && Equals(other);
 
         public override int GetHashCode() => HashCode.Combine(Physical, Mental, Tactical);
+
+        /// <summary>Reads one axis by a <see cref="ChemistryStat"/> enum value, for applying a
+        /// Chemistry bonus to whichever stat its effect targets without a big switch at every
+        /// call site.</summary>
+        public int GetAxis(ChemistryStat stat) => stat switch
+        {
+            ChemistryStat.Physical => Physical,
+            ChemistryStat.Mental => Mental,
+            ChemistryStat.Tactical => Tactical,
+            _ => 0
+        };
+
+        /// <summary>Returns a copy with `amount` added to the given axis (no-op for
+        /// <see cref="ChemistryStat.None"/>).</summary>
+        public Attributes WithAxisAdded(ChemistryStat stat, int amount) => stat switch
+        {
+            ChemistryStat.Physical => new Attributes(Physical + amount, Mental, Tactical),
+            ChemistryStat.Mental => new Attributes(Physical, Mental + amount, Tactical),
+            ChemistryStat.Tactical => new Attributes(Physical, Mental, Tactical + amount),
+            _ => this
+        };
+    }
+
+    /// <summary>Which raw attribute (if any) a Chemistry effect boosts. Mirrors the 3
+    /// stat-affecting GcArmyExpeditionTrait rows (the other 20 rows are EXP/trigger-rate/reward-
+    /// chance effects that don't touch Physical/Mental/Tactical and are irrelevant to the
+    /// mission-requirement optimizer).</summary>
+    public enum ChemistryStat
+    {
+        None = 0,
+        Physical = 1,
+        Mental = 2,
+        Tactical = 3
     }
 
     public class SquadronMember
@@ -50,8 +83,40 @@ namespace KaySquadron
         public int ClassId { get; set; }
         public string ClassName { get; set; } = string.Empty;
         public Attributes BaseAttributes { get; set; }
-        
-        // Bonus attributes from Chemistry can be added here later
+
+        /// <summary>RowId of the Race sheet (1=Hyur, 2=Elezen, 3=Lalafell, 4=Miqo'te,
+        /// 5=Roegadyn, 6=Au Ra; squadron recruits predate Hrothgar/Viera so Chemistry
+        /// conditions never reference them). 0 = unknown/not yet imported.</summary>
+        public int Race { get; set; }
+
+        /// <summary>RowId of GcArmyExpeditionTrait - the recruit's currently ACTIVE Chemistry
+        /// effect (0 = none assigned). See <see cref="SquadronData.GetChemistryEffect"/>.</summary>
+        public int ChemistryTraitId { get; set; }
+
+        /// <summary>RowId of GcArmyExpeditionTraitCond - the condition that must hold for the
+        /// Chemistry above to activate (0 = none). See
+        /// <see cref="SquadronData.ChemistryConditionMet"/>.</summary>
+        public int ChemistryCondId { get; set; }
+
+        /// <summary>The Chemistry's percentage magnitude. The specific tier (one of a handful of
+        /// fixed values per effect type, e.g. 10/15/20% for a self stat boost) isn't readable
+        /// from game memory yet - FFXIVClientStructs has no mapped field for it - so this
+        /// defaults to the lowest tier on import and the player can correct it to match what the
+        /// native Chemistry tooltip shows in-game. See <see cref="SquadronData.GetChemistryTierOptions"/>.</summary>
+        public int ChemistryPercent { get; set; }
+    }
+
+    /// <summary>A manual Mission Affinity entry (up to 3 per mission): a class or a race that, if
+    /// matched by a squad member on this mission, guarantees that member's Chemistry activates
+    /// (bypassing its normal condition) and doubles its percentage bonus. Not stored in any
+    /// static game sheet - FFXIVClientStructs has no mapped field for it either, so unlike
+    /// everything else this plugin reads live, it's manual input (same as ffxivsquadron.com).</summary>
+    public class AffinitySelection
+    {
+        /// <summary>True if <see cref="Id"/> is a SquadronData.SquadronClass value; false if it's
+        /// a Race sheet RowId.</summary>
+        public bool IsClass { get; set; }
+        public int Id { get; set; }
     }
 
     public class SquadronMission

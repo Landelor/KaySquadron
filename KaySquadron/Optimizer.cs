@@ -45,8 +45,14 @@ namespace KaySquadron
         /// calls - only the remaining path changes - until it's achieved, becomes unreachable, or
         /// a genuinely better (higher RequirementsMet) target appears.
         /// </param>
-        public List<OptimizationResult> Optimize(List<SquadronMember> allMembers, SquadronMission mission, int maxTrainingPoints, Attributes currentTraining, List<TrainingCourse> courses, Attributes? lockedTarget = null)
+        /// <param name="affinity">
+        /// Up to 3 manually-entered Mission Affinity classes/races (not stored in any readable
+        /// game sheet). A squad member matching one has their Chemistry activation guaranteed
+        /// and its percentage doubled - see <see cref="ApplyChemistry"/>.
+        /// </param>
+        public List<OptimizationResult> Optimize(List<SquadronMember> allMembers, SquadronMission mission, int maxTrainingPoints, Attributes currentTraining, List<TrainingCourse> courses, Attributes? lockedTarget = null, List<AffinitySelection>? affinity = null)
         {
+            affinity ??= new List<AffinitySelection>();
             var results = new List<OptimizationResult>();
             var statCourses = courses
                 .Where(c => AxisCount(c.Bonus) == 1 || AxisCount(c.Bonus) == 2)
@@ -71,11 +77,20 @@ namespace KaySquadron
 
             foreach (var team in combinations)
             {
+                var teamList = team.ToList();
                 var baseStats = new Attributes(0, 0, 0);
-                foreach (var member in team)
+                foreach (var member in teamList)
                 {
                     baseStats += member.BaseAttributes;
                 }
+
+                // Squadron Chemistry: a team's effective stats aren't just the sum of each
+                // member's own base attributes - an active Chemistry can add a % of a member's
+                // own stat (or everyone's) on top, conditional on who else is on THIS team (see
+                // the training-loop bug report: this is what was missing and made supposedly
+                // "impossible" missions look unreachable when the right roster needed no
+                // training at all).
+                baseStats += ApplyChemistry(teamList, mission, affinity);
 
                 // Compute the best "fresh" candidate for this team, exactly as before, using
                 // Deficit (a pure function of the candidate state and the mission) to break ties
@@ -177,6 +192,45 @@ namespace KaySquadron
 
         private static int AxisCount(Attributes bonus)
             => (bonus.Physical > 0 ? 1 : 0) + (bonus.Mental > 0 ? 1 : 0) + (bonus.Tactical > 0 ? 1 : 0);
+
+        /// <summary>
+        /// Sums every active, condition-satisfied stat Chemistry on this specific 4-person team
+        /// into a single bonus to add on top of the plain sum of base attributes. Chemistry is
+        /// genuinely team-dependent (most conditions are "accompanying a &lt;race/class&gt;" or a
+        /// composition rule), so this has to be recomputed per candidate team rather than once
+        /// per recruit - the same member can have their Chemistry active on one team and inactive
+        /// on another.
+        ///
+        /// A Mission Affinity match (<see cref="SquadronData.MatchesAffinity"/>) waives the
+        /// condition entirely (guaranteed activation) and doubles the percentage, per the
+        /// documented game mechanic. Reward-type Chemistries (gil/materia/EXP/etc, see
+        /// <see cref="SquadronData.GetChemistryEffect"/>) are skipped - they don't affect mission
+        /// requirement stats.
+        /// </summary>
+        private static Attributes ApplyChemistry(List<SquadronMember> team, SquadronMission mission, List<AffinitySelection> affinity)
+        {
+            var bonus = new Attributes(0, 0, 0);
+            foreach (var member in team)
+            {
+                if (member.ChemistryTraitId <= 0 || member.ChemistryPercent <= 0) continue;
+
+                var effect = SquadronData.GetChemistryEffect(member.ChemistryTraitId);
+                if (!effect.IsStatEffect) continue;
+
+                bool affinityMatch = SquadronData.MatchesAffinity(member, affinity);
+                bool active = affinityMatch || SquadronData.ChemistryConditionMet(member, team, mission.LevelRequirement);
+                if (!active) continue;
+
+                int percent = affinityMatch ? member.ChemistryPercent * 2 : member.ChemistryPercent;
+                var targets = effect.AppliesToWholeSquadron ? team : new List<SquadronMember> { member };
+                foreach (var target in targets)
+                {
+                    int amount = (int)Math.Round(target.BaseAttributes.GetAxis(effect.Stat) * percent / 100.0);
+                    bonus = bonus.WithAxisAdded(effect.Stat, amount);
+                }
+            }
+            return bonus;
+        }
 
         /// <summary>
         /// Applies one Regimen Board session's effect, modeling the game's actual mechanic:

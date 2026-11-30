@@ -39,6 +39,11 @@ namespace KaySquadron
         /// different value), the lock is discarded rather than pinned to a now-irrelevant goal.</summary>
         private (uint MissionId, Attributes Required)? _lockedTargetContext;
 
+        /// <summary>Manual Mission Affinity selections (up to 3) - see Models.AffinitySelection.
+        /// Not read live (no known game-memory field for it yet); the player enters it from
+        /// what the native Squadron Missions UI shows, same as ffxivsquadron.com does.</summary>
+        private List<AffinitySelection> _affinity = new();
+
         private void AddDebug(string msg)
         {
             Plugin.Log.Info(msg);
@@ -76,6 +81,7 @@ namespace KaySquadron
                     });
                 }
             }
+            _affinity = _configuration.SavedAffinity;
             AddDebug(Loc.T("ErrInit"));
         }
 
@@ -85,6 +91,32 @@ namespace KaySquadron
             _configuration.SavedMembers = _members;
             _configuration.SavedTraining = _currentTraining;
             _configuration.Save();
+        }
+
+        /// <summary>Persists the manual Mission Affinity selections.</summary>
+        private void PersistAffinity()
+        {
+            _configuration.SavedAffinity = _affinity;
+            _configuration.Save();
+        }
+
+        /// <summary>Sets (or appends) one of the 3 Affinity slots and resets the locked training
+        /// target, since an Affinity change can change which stats a team effectively has.</summary>
+        private void SetAffinitySlot(int slot, AffinitySelection value)
+        {
+            while (_affinity.Count <= slot) _affinity.Add(new AffinitySelection());
+            _affinity[slot] = value;
+            PersistAffinity();
+            ClearLock();
+        }
+
+        /// <summary>Clears the locked training target (see Optimizer's lockedTarget param) so
+        /// the next Optimize click re-derives it fresh, e.g. after something that can change a
+        /// team's effective stats (Affinity, mission, roster).</summary>
+        private void ClearLock()
+        {
+            _lockedTarget = null;
+            _lockedTargetContext = null;
         }
 
         private void PushKayTheme()
@@ -432,6 +464,49 @@ namespace KaySquadron
             ImGui.Separator();
             ImGui.Spacing();
 
+            // Mission Affinity (see Models.AffinitySelection): not stored in any game sheet or
+            // FFXIVClientStructs-mapped memory field yet, so this is manual input - read it off
+            // the native Squadron Missions UI, same as ffxivsquadron.com's own Affinity field.
+            // A match guarantees that member's Chemistry activates and doubles its %.
+            ImGui.TextColored(new Vector4(0.01f, 0.95f, 1f, 1f), Loc.T("AffinityLabel"));
+            for (int slot = 0; slot < 3; slot++)
+            {
+                if (slot > 0) ImGui.SameLine();
+                ImGui.PushID(1000 + slot);
+                ImGui.SetNextItemWidth(130);
+                var current = slot < _affinity.Count ? _affinity[slot] : null;
+                string label = current == null
+                    ? Loc.T("ChemistryNone")
+                    : (current.IsClass ? ((SquadronData.SquadronClass)current.Id).ToString() : ((SquadronData.SquadronRace)current.Id).ToString());
+                if (ImGui.BeginCombo("##AffinitySlot", label))
+                {
+                    if (ImGui.Selectable(Loc.T("ChemistryNone"), current == null))
+                    {
+                        if (slot < _affinity.Count) { _affinity.RemoveAt(slot); PersistAffinity(); ClearLock(); }
+                    }
+                    foreach (SquadronData.SquadronClass job in Enum.GetValues(typeof(SquadronData.SquadronClass)))
+                    {
+                        if (ImGui.Selectable(job.ToString(), current != null && current.IsClass && current.Id == (int)job))
+                        {
+                            SetAffinitySlot(slot, new AffinitySelection { IsClass = true, Id = (int)job });
+                        }
+                    }
+                    foreach (SquadronData.SquadronRace race in Enum.GetValues(typeof(SquadronData.SquadronRace)))
+                    {
+                        if (ImGui.Selectable(race.ToString(), current != null && !current.IsClass && current.Id == (int)race))
+                        {
+                            SetAffinitySlot(slot, new AffinitySelection { IsClass = false, Id = (int)race });
+                        }
+                    }
+                    ImGui.EndCombo();
+                }
+                ImGui.PopID();
+            }
+
+            ImGui.Spacing();
+            ImGui.Separator();
+            ImGui.Spacing();
+
             int maxTrainingPoints = SquadronData.GetMaxTrainingPoints(_configuration.SquadronRank);
 
             if (ImGui.Button(Loc.T("OptimizeBtn"), new Vector2(ImGui.GetContentRegionAvail().X / 2 - 4, 40)) && _selectedMission != null)
@@ -454,7 +529,7 @@ namespace KaySquadron
                 var context = (_selectedMission.Id, requiredAttributes);
                 var effectiveLock = _lockedTargetContext.HasValue && _lockedTargetContext.Value.Equals(context) ? _lockedTarget : null;
 
-                _results = _optimizer.Optimize(_members, effectiveMission, maxTrainingPoints, _currentTraining, _trainingCourses, effectiveLock);
+                _results = _optimizer.Optimize(_members, effectiveMission, maxTrainingPoints, _currentTraining, _trainingCourses, effectiveLock, _affinity);
 
                 // Lock onto whatever the top recommendation is now, so the NEXT Optimize click
                 // keeps aiming at this same endpoint instead of re-deriving (and potentially
@@ -630,6 +705,91 @@ namespace KaySquadron
                 ImGui.EndGroup();
                 ImGui.Spacing();
 
+                // Chemistry (see Models.cs): race + the recruit's active trait/condition, read
+                // live on import. The % magnitude can't be read from memory yet, so it's
+                // editable here - correct it against the in-game Chemistry tooltip.
+                ImGui.BeginGroup();
+                ImGui.SetNextItemWidth(110);
+                string raceName = m.Race > 0 && Enum.IsDefined(typeof(SquadronData.SquadronRace), m.Race)
+                    ? ((SquadronData.SquadronRace)m.Race).ToString()
+                    : Loc.T("ChemistryNone");
+                if (ImGui.BeginCombo("##Race", raceName))
+                {
+                    foreach (SquadronData.SquadronRace race in Enum.GetValues(typeof(SquadronData.SquadronRace)))
+                    {
+                        if (ImGui.Selectable(race.ToString(), m.Race == (int)race))
+                        {
+                            m.Race = (int)race;
+                            PersistMembers();
+                        }
+                    }
+                    ImGui.EndCombo();
+                }
+
+                ImGui.SameLine();
+                ImGui.SetNextItemWidth(220);
+                string traitLabel = m.ChemistryTraitId > 0 ? SquadronData.GetChemistryEffectDescription(m.ChemistryTraitId) : Loc.T("ChemistryNone");
+                if (ImGui.BeginCombo("##ChemTrait", traitLabel))
+                {
+                    if (ImGui.Selectable(Loc.T("ChemistryNone"), m.ChemistryTraitId == 0))
+                    {
+                        m.ChemistryTraitId = 0;
+                        m.ChemistryPercent = 0;
+                        PersistMembers();
+                    }
+                    for (int t = 1; t <= 23; t++)
+                    {
+                        if (ImGui.Selectable(SquadronData.GetChemistryEffectDescription(t), m.ChemistryTraitId == t))
+                        {
+                            m.ChemistryTraitId = t;
+                            var tiers = SquadronData.GetChemistryTierOptions(t);
+                            m.ChemistryPercent = tiers.Length > 0 ? tiers[0] : 0;
+                            PersistMembers();
+                        }
+                    }
+                    ImGui.EndCombo();
+                }
+
+                if (m.ChemistryTraitId > 0)
+                {
+                    ImGui.SameLine();
+                    ImGui.SetNextItemWidth(260);
+                    string condLabel = m.ChemistryCondId > 0 ? SquadronData.GetChemistryConditionDescription(m.ChemistryCondId) : Loc.T("ChemistryNone");
+                    if (ImGui.BeginCombo("##ChemCond", condLabel))
+                    {
+                        for (int c = 1; c <= 26; c++)
+                        {
+                            if (ImGui.Selectable(SquadronData.GetChemistryConditionDescription(c), m.ChemistryCondId == c))
+                            {
+                                m.ChemistryCondId = c;
+                                PersistMembers();
+                            }
+                        }
+                        ImGui.EndCombo();
+                    }
+
+                    var tierOptions = SquadronData.GetChemistryTierOptions(m.ChemistryTraitId);
+                    if (tierOptions.Length > 0)
+                    {
+                        ImGui.SameLine();
+                        ImGui.SetNextItemWidth(70);
+                        if (ImGui.BeginCombo("##ChemPct", $"{m.ChemistryPercent}%"))
+                        {
+                            foreach (var tier in tierOptions)
+                            {
+                                if (ImGui.Selectable($"{tier}%", m.ChemistryPercent == tier))
+                                {
+                                    m.ChemistryPercent = tier;
+                                    PersistMembers();
+                                }
+                            }
+                            ImGui.EndCombo();
+                        }
+                    }
+                }
+                ImGui.EndGroup();
+                ImGui.Spacing();
+
                 // Update attributes if level or class changed
                 m.BaseAttributes = SquadronData.GetBaseStats((SquadronData.SquadronClass)m.ClassId, m.Level);
                 ImGui.PopID();
@@ -672,8 +832,11 @@ namespace KaySquadron
                     byte* mPtr = (byte*)&m;
                     
                     uint baseId = *(uint*)mPtr;      // Offset 0x00: BaseId
+                    byte race = *(mPtr + 0x08);      // Offset 0x08: Race (Race sheet RowId)
                     byte classId = *(mPtr + 0x0A);   // Offset 0x0A: ClassJob
                     byte level = *(mPtr + 0x0B);     // Offset 0x0B: Level
+                    byte activeTrait = *(mPtr + 0x1F);     // Offset 0x1F: ActiveTrait (Chemistry effect)
+                    byte activeTraitCond = *(mPtr + 0x20); // Offset 0x20: ActiveTraitCond (Chemistry condition)
                     
                     if (baseId == 0) continue; // Empty slot
                     
@@ -721,16 +884,24 @@ namespace KaySquadron
                     catch { /* Fallback to default name if sheet fails */ }
                     
                     var job = (SquadronData.SquadronClass)classId;
-                    
+                    var tierOptions = SquadronData.GetChemistryTierOptions(activeTrait);
+
                     _members.Add(new SquadronMember
                     {
                         Name = name,
                         Level = level,
                         ClassId = classId,
                         ClassName = job.ToString(),
-                        BaseAttributes = SquadronData.GetBaseStats(job, level)
+                        BaseAttributes = SquadronData.GetBaseStats(job, level),
+                        Race = race,
+                        ChemistryTraitId = activeTrait,
+                        ChemistryCondId = activeTraitCond,
+                        // The specific tier isn't readable from memory yet (see Models.cs) -
+                        // default to the lowest and let the player correct it against the
+                        // in-game Chemistry tooltip.
+                        ChemistryPercent = tierOptions.Length > 0 ? tierOptions[0] : 0
                     });
-                    
+
                     AddDebug(Loc.T("ImportMemberLine", name, level, job.ToString()));
                 }
                 AddDebug(Loc.T("ImportComplete", _members.Count));

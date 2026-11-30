@@ -28,6 +28,10 @@ namespace KaySquadron
         /// <summary>Training bonus already banked on the squadron, from the last import.</summary>
         public Attributes SavedTraining { get; set; } = new(0, 0, 0);
 
+        /// <summary>Manual Mission Affinity selections (up to 3 classes/races) for the currently
+        /// selected mission - not readable from game memory, see Models.AffinitySelection.</summary>
+        public List<AffinitySelection> SavedAffinity { get; set; } = new();
+
         [NonSerialized]
         private IDalamudPluginInterface? _pluginInterface;
 

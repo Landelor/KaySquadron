@@ -37,6 +37,8 @@ namespace KaySquadron
             { "StatsFinalVsRequired", "Final Stats vs Required:" },
             { "OK", "OK" },
             { "Insufficient", "Insufficient" },
+            { "AffinityLabel", "Mission Affinity (up to 3 - read off the native Squadron Missions UI, can't be imported):" },
+            { "ChemistryNone", "None" },
             
             // Members Tab
             { "ImportGameBtn", "Import from current Squadron" },
