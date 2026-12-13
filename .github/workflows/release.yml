@@ -51,7 +51,7 @@ jobs:
           repository: Landelor/plugin-repo
           token: ${{ secrets.UMBRELLA_REPO_TOKEN }}
           tag_name: KaySquadron-${{ github.ref_name }}
-          files: KaySquadron/bin/Release/KaySquadron/KaySquadron.zip
+          files: KaySquadron/bin/Release/KaySquadron/latest.zip
           generate_release_notes: false
 
       - name: Update plugin-repo manifest (pull-rebase-retry)
