@@ -3,13 +3,8 @@
         "Author": "Landelor",
         "Name": "KaySquadron",
         "InternalName": "KaySquadron",
-        "AssemblyVersion": "2.0.0.0",
-        "Description": "Grand Company (GC) Squadron Optimizer. Calculates attributes, success chances, and training recommendations for your barracks.",
-        "ApplicableRegions": [
-            "CN",
-            "KR",
-            "Global"
-        ],
+        "AssemblyVersion": "2.0.0.2",
+        "Description": "This repo has moved. Remove this custom repo URL and add https://raw.githubusercontent.com/Landelor/plugin-repo/main/pluginmaster.json instead to keep receiving updates for KaySquadron and Landelor's other plugins.",
         "Tags": [
             "squadron",
             "utility",
@@ -20,15 +15,16 @@
         "LoadSync": false,
         "CanUnloadAsync": false,
         "SupportsConfig": true,
-        "RepoUrl": "https://github.com/Landelor/KaySquadron",
-        "IconUrl": "https://raw.githubusercontent.com/Landelor/KaySquadron/main/KaySquadron/images/icon.png?v=1",
+        "RepoUrl": "https://github.com/Landelor/plugin-repo",
+        "IconUrl": "https://raw.githubusercontent.com/Landelor/plugin-repo/main/images/KaySquadron/icon.png",
         "ImageUrls": [
-            "https://raw.githubusercontent.com/Landelor/KaySquadron/main/KaySquadron/images/icon.png?v=1"
+            "https://raw.githubusercontent.com/Landelor/plugin-repo/main/images/KaySquadron/icon.png"
         ],
-        "Punchline": "Turn your recruits into an elite unit.",
-        "DownloadLinkInstall": "https://github.com/Landelor/KaySquadron/releases/latest/download/KaySquadron.zip",
-        "DownloadLinkUpdate": "https://github.com/Landelor/KaySquadron/releases/latest/download/KaySquadron.zip",
-        "DownloadLinkTesting": "https://github.com/Landelor/KaySquadron/releases/latest/download/KaySquadron.zip",
-        "LastUpdate": "1796029731"
+        "Punchline": "This repo has moved \u2014 add the unified plugin-repo URL instead.",
+        "IsHide": true,
+        "DownloadLinkInstall": "https://github.com/Landelor/plugin-repo/releases/download/KaySquadron-2.0.0.2/latest.zip",
+        "DownloadLinkUpdate": "https://github.com/Landelor/plugin-repo/releases/download/KaySquadron-2.0.0.2/latest.zip",
+        "DownloadLinkTesting": "https://github.com/Landelor/plugin-repo/releases/download/KaySquadron-2.0.0.2/latest.zip",
+        "LastUpdate": "1797131253"
     }
 ]

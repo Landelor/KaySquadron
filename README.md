@@ -1,5 +1,11 @@
 # KaySquadron
 
+> **This repo's custom plugin feed has moved.** If you added
+> `https://raw.githubusercontent.com/Landelor/KaySquadron/main/pluginmaster.json`,
+> remove it from Dalamud's Custom Plugin Repositories and add
+> `https://raw.githubusercontent.com/Landelor/plugin-repo/main/pluginmaster.json`
+> instead — all of Landelor's plugins are now served from that one unified repo.
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/Landelor/KaySquadron/main/KaySquadron/images/icon.png" width="200" alt="KaySquadron Preview" />
 </p>
