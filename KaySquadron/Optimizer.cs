@@ -50,7 +50,15 @@ namespace KaySquadron
         /// game sheet). A squad member matching one has their Chemistry activation guaranteed
         /// and its percentage doubled - see <see cref="ApplyChemistry"/>.
         /// </param>
-        public List<OptimizationResult> Optimize(List<SquadronMember> allMembers, SquadronMission mission, int maxTrainingPoints, Attributes currentTraining, List<TrainingCourse> courses, Attributes? lockedTarget = null, List<AffinitySelection>? affinity = null)
+        /// <param name="pinnedTeam">
+        /// When set to a concrete 4-member team (via the UI's Pin button), the search over
+        /// candidate rosters is skipped entirely - only this exact team is evaluated, and its
+        /// training plan is re-optimized against the current banked training every call. This
+        /// keeps every future Optimize click aimed at the SAME team (not just the same training
+        /// target) until the player unpins it, regardless of what the lowest-level-first search
+        /// would otherwise have picked.
+        /// </param>
+        public List<OptimizationResult> Optimize(List<SquadronMember> allMembers, SquadronMission mission, int maxTrainingPoints, Attributes currentTraining, List<TrainingCourse> courses, Attributes? lockedTarget = null, List<AffinitySelection>? affinity = null, List<SquadronMember>? pinnedTeam = null)
         {
             affinity ??= new List<AffinitySelection>();
             var statCourses = courses
@@ -70,6 +78,20 @@ namespace KaySquadron
             // If the locked target is still reachable from here, each team prefers it over any
             // alternative that doesn't strictly beat it - see the <param name="lockedTarget"> note.
             bool lockReachable = lockedTarget.HasValue && reachable.ContainsKey(lockedTarget.Value);
+
+            if (pinnedTeam != null && pinnedTeam.Count == 4)
+            {
+                var pinnedChosen = EvaluateTeams(pinnedTeam, mission, reachable, lockReachable, lockedTarget, affinity)
+                    .OrderByDescending(r => r.RequirementsMet)
+                    .ThenBy(r => Deficit(r.FinalStats, mission.RequiredAttributes))
+                    .ThenBy(r => r.SessionsNeeded)
+                    .FirstOrDefault();
+
+                if (pinnedChosen == null) return new List<OptimizationResult>();
+
+                pinnedChosen.TrainingPlan = ReconstructPlan(pinnedChosen.BestTraining, reachable);
+                return new List<OptimizationResult> { pinnedChosen };
+            }
 
             // We want a SINGLE recommendation that still reaches a perfect 3/3, but spends the
             // squadron's lowest-level members rather than always reaching for whichever roster

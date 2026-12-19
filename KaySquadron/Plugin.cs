@@ -52,6 +52,7 @@ namespace KaySquadron
                 PluginInterface.UiBuilder.OpenConfigUi += DrawConfigUI;
 
                 AddonLifecycle.RegisterListener(AddonEvent.PostSetup, SquadronMissionsAddonName, OnSquadronMissionsWindowOpened);
+                AddonLifecycle.RegisterListener(AddonEvent.PreFinalize, SquadronMissionsAddonName, OnSquadronMissionsWindowClosed);
             } catch (System.Exception ex) {
                 Log.Error($"Failed to initialize: {ex}");
             }
@@ -60,6 +61,7 @@ namespace KaySquadron
         public void Dispose()
         {
             AddonLifecycle.UnregisterListener(OnSquadronMissionsWindowOpened);
+            AddonLifecycle.UnregisterListener(OnSquadronMissionsWindowClosed);
             CommandManager.RemoveHandler(CommandName);
             this.WindowSystem.RemoveAllWindows();
         }
@@ -74,6 +76,19 @@ namespace KaySquadron
             if (this.Configuration.AutoOpenWithSquadronWindow)
             {
                 this.MainWindow.IsOpen = true;
+            }
+        }
+
+        /// <summary>Mirrors OnSquadronMissionsWindowOpened: closes our own window when the
+        /// native Grand Company Squadron Missions window closes, so KaySquadron doesn't linger
+        /// on screen once the player has backed out of (or finished with) mission selection.
+        /// Gated by the same setting as the auto-open, so a player who disabled auto-open isn't
+        /// surprised by an auto-close either.</summary>
+        private void OnSquadronMissionsWindowClosed(AddonEvent type, AddonArgs args)
+        {
+            if (this.Configuration.AutoOpenWithSquadronWindow)
+            {
+                this.MainWindow.IsOpen = false;
             }
         }
 

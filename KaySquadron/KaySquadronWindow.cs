@@ -39,6 +39,12 @@ namespace KaySquadron
         /// different value), the lock is discarded rather than pinned to a now-irrelevant goal.</summary>
         private (uint MissionId, Attributes Required)? _lockedTargetContext;
 
+        /// <summary>When set (via the Pin button), future Optimize calls are locked onto this
+        /// exact 4-member team - skipping the lowest-level-first team search entirely - until
+        /// the player unpins it. Only the training plan for this team keeps re-optimizing as
+        /// banked training drifts. See Optimizer.Optimize's pinnedTeam parameter.</summary>
+        private List<SquadronMember>? _pinnedTeam;
+
         /// <summary>Manual Mission Affinity selections (up to 3) - see Models.AffinitySelection.
         /// Not read live (no known game-memory field for it yet); the player enters it from
         /// what the native Squadron Missions UI shows, same as ffxivsquadron.com does.</summary>
@@ -529,7 +535,7 @@ namespace KaySquadron
                 var context = (_selectedMission.Id, requiredAttributes);
                 var effectiveLock = _lockedTargetContext.HasValue && _lockedTargetContext.Value.Equals(context) ? _lockedTarget : null;
 
-                _results = _optimizer.Optimize(_members, effectiveMission, maxTrainingPoints, _currentTraining, _trainingCourses, effectiveLock, _affinity);
+                _results = _optimizer.Optimize(_members, effectiveMission, maxTrainingPoints, _currentTraining, _trainingCourses, effectiveLock, _affinity, _pinnedTeam);
 
                 // Lock onto whatever the top recommendation is now, so the NEXT Optimize click
                 // keeps aiming at this same endpoint instead of re-deriving (and potentially
@@ -544,6 +550,7 @@ namespace KaySquadron
                 _selectedMission = null;
                 _lockedTarget = null;
                 _lockedTargetContext = null;
+                _pinnedTeam = null;
             }
 
             if (_results.Any() && _selectedMission != null)
@@ -559,6 +566,24 @@ namespace KaySquadron
                     ImGui.PushStyleColor(ImGuiCol.Text, ImGui.ColorConvertFloat4ToU32(headerColor));
                     bool expanded = ImGui.CollapsingHeader($"{Loc.T("SuccessRatio", res.RequirementsMet, string.Join(", ", res.Team.Select(m => m.Name.Split(' ')[0])))}##{res.GetHashCode()}");
                     ImGui.PopStyleColor();
+
+                    bool isPinnedTeam = _pinnedTeam != null && TeamsMatch(_pinnedTeam, res.Team);
+                    if (isPinnedTeam)
+                    {
+                        ImGui.TextColored(new Vector4(0.01f, 0.95f, 1f, 1f), Loc.T("PinnedLabel"));
+                        ImGui.SameLine();
+                        if (ImGui.Button($"{Loc.T("UnpinTeamBtn")}##unpin{res.GetHashCode()}"))
+                        {
+                            _pinnedTeam = null;
+                        }
+                    }
+                    else
+                    {
+                        if (ImGui.Button($"{Loc.T("PinTeamBtn")}##pin{res.GetHashCode()}"))
+                        {
+                            _pinnedTeam = res.Team;
+                        }
+                    }
                     
                     if (expanded)
                     {
@@ -617,6 +642,13 @@ namespace KaySquadron
                 }
             }
         }
+
+        /// <summary>Whether two teams contain the same 4 members, regardless of order -
+        /// used to tell whether the currently-displayed result is the pinned team (member
+        /// identity, via reference-equal SquadronMember instances from the same _members list,
+        /// is enough here since both lists are drawn from the same roster).</summary>
+        private static bool TeamsMatch(List<SquadronMember> a, List<SquadronMember> b)
+            => a.Count == b.Count && a.All(b.Contains);
 
         private static string DescribeCourseBonus(TrainingCourse course)
         {
