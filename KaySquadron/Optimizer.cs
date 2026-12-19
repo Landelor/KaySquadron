@@ -53,7 +53,6 @@ namespace KaySquadron
         public List<OptimizationResult> Optimize(List<SquadronMember> allMembers, SquadronMission mission, int maxTrainingPoints, Attributes currentTraining, List<TrainingCourse> courses, Attributes? lockedTarget = null, List<AffinitySelection>? affinity = null)
         {
             affinity ??= new List<AffinitySelection>();
-            var results = new List<OptimizationResult>();
             var statCourses = courses
                 .Where(c => AxisCount(c.Bonus) == 1 || AxisCount(c.Bonus) == 2)
                 .ToList();
@@ -72,8 +71,68 @@ namespace KaySquadron
             // alternative that doesn't strictly beat it - see the <param name="lockedTarget"> note.
             bool lockReachable = lockedTarget.HasValue && reachable.ContainsKey(lockedTarget.Value);
 
-            // Combinations of 4 members from 8
-            var combinations = GetCombinations(allMembers, 4);
+            // We want a SINGLE recommendation that still reaches a perfect 3/3, but spends the
+            // squadron's lowest-level members rather than always reaching for whichever roster
+            // is "best" overall - lower-level members are the ones that need the mission XP to
+            // catch up to the level cap, so burning a high-level member on a mission a lower one
+            // could have cleared is wasted levelling potential. So: start the search with only
+            // the lowest-level members in the candidate pool, check whether ANY 4-person team
+            // drawn from just that pool can reach 3/3, and if not, grow the pool by exactly one
+            // member (the next-lowest level) and try again. The first pool size that yields a
+            // 3/3 team wins - we never consider a higher-level member unless every lower-level
+            // one already in the pool genuinely couldn't get the job done without them.
+            var sortedMembers = allMembers.OrderBy(m => m.Level).ToList();
+
+            OptimizationResult? chosen = null;
+            for (int poolSize = Math.Min(4, sortedMembers.Count); poolSize <= sortedMembers.Count; poolSize++)
+            {
+                var pool = sortedMembers.Take(poolSize).ToList();
+                var poolResults = EvaluateTeams(pool, mission, reachable, lockReachable, lockedTarget, affinity)
+                    .Where(r => r.RequirementsMet == 3)
+                    .ToList();
+
+                if (poolResults.Count > 0)
+                {
+                    // Among teams that already reach 3/3 with this pool, still prefer the
+                    // overall lowest combined member level, then closeness/sessions as before.
+                    chosen = poolResults
+                        .OrderBy(r => r.Team.Sum(m => m.Level))
+                        .ThenBy(r => Deficit(r.FinalStats, mission.RequiredAttributes))
+                        .ThenBy(r => r.SessionsNeeded)
+                        .First();
+                    break;
+                }
+            }
+
+            // No pool size (up to and including the full roster) could reach 3/3 - fall back to
+            // the single overall-best team exactly as the optimizer used to pick, just trimmed
+            // to one result instead of the old top-10 list.
+            if (chosen == null)
+            {
+                chosen = EvaluateTeams(sortedMembers, mission, reachable, lockReachable, lockedTarget, affinity)
+                    .OrderByDescending(r => r.RequirementsMet)
+                    .ThenBy(r => Deficit(r.FinalStats, mission.RequiredAttributes))
+                    .ThenBy(r => r.SessionsNeeded)
+                    .FirstOrDefault();
+            }
+
+            if (chosen == null) return new List<OptimizationResult>();
+
+            chosen.TrainingPlan = ReconstructPlan(chosen.BestTraining, reachable);
+            return new List<OptimizationResult> { chosen };
+        }
+
+        /// <summary>Evaluates every 4-member combination drawn from `candidates` and returns one
+        /// OptimizationResult per team (TrainingPlan left empty - only filled in for whichever
+        /// single result Optimize ultimately picks). Factored out of Optimize so the same
+        /// per-team logic (Chemistry, locked-target preference, tie-breaking) can be run
+        /// repeatedly against progressively larger candidate pools without duplicating it.</summary>
+        private static List<OptimizationResult> EvaluateTeams(List<SquadronMember> candidates, SquadronMission mission, Dictionary<Attributes, VisitInfo> reachable, bool lockReachable, Attributes? lockedTarget, List<AffinitySelection> affinity)
+        {
+            var results = new List<OptimizationResult>();
+            if (candidates.Count < 4) return results;
+
+            var combinations = GetCombinations(candidates, 4);
 
             foreach (var team in combinations)
             {
@@ -160,23 +219,11 @@ namespace KaySquadron
 
                 if (bestForThisTeam != null)
                 {
-                    bestForThisTeam.TrainingPlan = ReconstructPlan(bestForThisTeam.BestTraining, reachable);
                     results.Add(bestForThisTeam);
                 }
             }
 
-            // Return top results ordered by requirements met, then closeness to the mission
-            // (Deficit - stable regardless of live currentTraining), then fewest sessions as a
-            // final human-readable tiebreak. Sorting by SessionsNeeded any earlier than this
-            // would let the top-ranked TEAM itself swap between calls as currentTraining drifts,
-            // which looks identical in the UI to the recommendation flip-flopping even once each
-            // individual team's own target is stable (see the training-loop bug report).
-            return results
-                .OrderByDescending(r => r.RequirementsMet)
-                .ThenBy(r => Deficit(r.FinalStats, mission.RequiredAttributes))
-                .ThenBy(r => r.SessionsNeeded)
-                .Take(10)
-                .ToList();
+            return results;
         }
 
         /// <summary>Sum of the shortfall below requirement on each axis that still falls short

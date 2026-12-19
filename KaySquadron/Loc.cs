@@ -28,7 +28,7 @@ namespace KaySquadron
             // Optimization Results
             { "ImportPrompt", "Please import your squadron from the game first." },
             { "StatsNotMet", "No configuration found that meets 100% of the mission requirements." },
-            { "BestMatches", "Best recommendations:" },
+            { "BestMatches", "Best recommendation:" },
             { "SuccessRatio", "Success: {0}/3 - [{1}]" },
             { "BoardTrainingLabel", "Board Training ({0} pts):" },
             { "Physical", "Physical" },
@@ -98,7 +98,7 @@ namespace KaySquadron
             // Optimization Results
             { "ImportPrompt", "Commencez par importer votre escouade depuis le jeu." },
             { "StatsNotMet", "Aucune configuration ne permet d'atteindre 100% des prérequis pour cette mission." },
-            { "BestMatches", "Meilleures recommandations :" },
+            { "BestMatches", "Meilleure recommandation :" },
             { "SuccessRatio", "Succès : {0}/3 - [{1}]" },
             { "BoardTrainingLabel", "Entraînement au tableau ({0} pts) :" },
             { "Physical", "Physique" },
