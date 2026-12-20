@@ -217,17 +217,30 @@ namespace KaySquadron
                 }
 
                 // Prefer the lock over the fresh pick unless the fresh pick is a STRICT
-                // RequirementsMet improvement for THIS team. A merely-lower deficit is not
-                // enough to displace it - that's exactly the live-state-driven drift that caused
-                // the original flip-flopping bug. "Better" is evaluated per-team (not globally)
-                // since RequirementsMet for a given state depends on that team's own base stats.
+                // improvement for THIS team - either a higher RequirementsMet, OR a strictly
+                // LOWER deficit at the same RequirementsMet. The latter half used to be missing:
+                // the lock compared RequirementsMet only, so once latched onto a target it could
+                // never move to a strictly closer one (lower deficit, same met-count) as training
+                // actually got banked - it just kept re-recommending the SAME stale target
+                // forever, even reconstructing a plan that nets the team WORSE on an unmet stat
+                // (confirmed: team stuck recommending Basic Training: Mental on repeat while its
+                // Physical deficit only grew, even though a reachable state existed at the same
+                // met-count with far lower total deficit). A true tie (equal met AND equal
+                // deficit) still keeps the lock, which is what actually prevents the original
+                // flip-flopping bug between two mutually-exclusive solutions - "Better" is
+                // evaluated per-team (not globally) since RequirementsMet for a given state
+                // depends on that team's own base stats.
                 OptimizationResult? bestForThisTeam = freshBest;
                 if (lockReachable)
                 {
                     var lockedState = lockedTarget!.Value;
                     var lockedFinal = baseStats + lockedState;
                     int lockedMet = lockedFinal.RequirementsMetCount(mission.RequiredAttributes);
-                    if (freshBest == null || freshBest.RequirementsMet <= lockedMet)
+                    int lockedDeficit = Deficit(lockedFinal, mission.RequiredAttributes);
+                    bool freshIsStrictlyBetter = freshBest != null
+                        && (freshBest.RequirementsMet > lockedMet
+                            || (freshBest.RequirementsMet == lockedMet && bestDeficit < lockedDeficit));
+                    if (!freshIsStrictlyBetter)
                     {
                         bestForThisTeam = new OptimizationResult
                         {
