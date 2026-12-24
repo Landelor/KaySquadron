@@ -6,6 +6,12 @@
 > `https://raw.githubusercontent.com/Landelor/plugin-repo/main/pluginmaster.json`
 > instead — all of Landelor's plugins are now served from that one unified repo.
 
+> **This plugin has been replaced by [SquadronSolver](https://github.com/Landelor/SquadronSolver).**
+> Existing installations will keep working, but new installs should use
+> SquadronSolver instead — it's built on a validated solver engine and
+> is actively maintained going forward. KaySquadron is no longer
+> recommended for new installs and won't receive further updates.
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/Landelor/KaySquadron/main/KaySquadron/images/icon.png" width="200" alt="KaySquadron Preview" />
 </p>
